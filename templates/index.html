@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>SQL Query Cleaner</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+
+    <!-- Bootstrap -->
+    <link
+        href="https://cdn.jsdelivr.net/npm/bootstrap@5.2.3/dist/css/bootstrap.min.css"
+        rel="stylesheet"
+    >
+
+    <style>
+        body {
+            padding-top: 40px;
+            background-color: #0f172a;
+            color: #e5e7eb;
+        }
+
+        .card {
+            background-color: #111827;
+            border-radius: 16px;
+            border: 1px solid #1f2937;
+        }
+
+        textarea {
+            background-color: #020817;
+            color: #e5e7eb;
+            border-radius: 10px;
+        }
+
+        .result-area {
+            min-height: 150px;
+            white-space: pre-wrap;
+            word-wrap: break-word;
+            font-family: monospace;
+            background-color: #020817;
+            color: #bbf7d0;
+            border-radius: 10px;
+        }
+
+        .drop-zone {
+            border: 2px dashed #6b7280;
+            padding: 22px;
+            border-radius: 14px;
+            text-align: center;
+            cursor: pointer;
+            transition: background-color 0.2s, border-color 0.2s, transform 0.1s;
+            color: #9ca3af;
+            margin-bottom: 16px;
+        }
+
+        .drop-zone strong {
+            color: #e5e7eb;
+        }
+
+        .drop-zone.dragover {
+            background-color: #111827;
+            border-color: #3b82f6;
+            color: #e5e7eb;
+            transform: scale(1.01);
+        }
+
+        .btn-primary {
+            background-color: #2563eb;
+            border-color: #2563eb;
+            border-radius: 999px;
+        }
+
+        .btn-secondary {
+            border-radius: 999px;
+        }
+
+        .label-pill {
+            display: inline-block;
+            padding: 4px 10px;
+            border-radius: 999px;
+            background-color: #111827;
+            font-size: 11px;
+            color: #9ca3af;
+            margin-left: 6px;
+        }
+    </style>
+</head>
+<body>
+<div class="container">
+    <div class="row justify-content-center">
+        <div class="col-lg-10">
+            <div class="card shadow p-4">
+                <h1 class="text-center mb-1" style="font-weight: 600;">SQL Query Cleaner</h1>
+                <p class="text-center mb-4 text-muted">
+                    Paste, drag &amp; drop, or upload your raw SQL (with <code>\n</code>, ugly spacing, etc.)
+                    and get a clean, ready-to-run version.
+                </p>
+
+                <!-- Drag & Drop Zone -->
+                <div id="dropZone" class="drop-zone">
+                    <strong>Drag &amp; drop</strong> a <code>.sql</code> or <code>.txt</code> file here,
+                    or <span class="text-primary">click to browse</span>.
+                    <div class="label-pill">Auto-sends to cleaner</div>
+                    <input type="file" id="fileInput" accept=".sql,.txt" hidden>
+                </div>
+
+                <!-- Manual Form -->
+                <form id="cleanForm" method="POST" action="/">
+                    <div class="mb-3">
+                        <label for="sql_query" class="form-label">SQL Input</label>
+                        <textarea
+                            class="form-control"
+                            id="sql_query"
+                            name="sql_query"
+                            rows="6"
+                            placeholder="Paste your SQL query here..."
+                        >{{ (original_query or '') }}</textarea>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label">Cleaning Method</label>
+                        <div>
+                            <div class="form-check form-check-inline">
+                                <input
+                                    class="form-check-input"
+                                    type="radio"
+                                    name="cleaning_method"
+                                    id="remove_newlines"
+                                    value="remove_newlines"
+                                    {% if (method or 'remove_newlines') == 'remove_newlines' %}checked{% endif %}
+                                >
+                                <label class="form-check-label" for="remove_newlines">
+                                    One-line (remove newlines)
+                                </label>
+                            </div>
+                            <div class="form-check form-check-inline">
+                                <input
+                                    class="form-check-input"
+                                    type="radio"
+                                    name="cleaning_method"
+                                    id="remove_extra_whitespace"
+                                    value="remove_extra_whitespace"
+                                    {% if method == 'remove_extra_whitespace' %}checked{% endif %}
+                                >
+                                <label class="form-check-label" for="remove_extra_whitespace">
+                                    Normalize whitespace
+                                </label>
+                            </div>
+                            <div class="form-check form-check-inline">
+                                <input
+                                    class="form-check-input"
+                                    type="radio"
+                                    name="cleaning_method"
+                                    id="format_sql"
+                                    value="format_sql"
+                                    {% if method == 'format_sql' %}checked{% endif %}
+                                >
+                                <label class="form-check-label" for="format_sql">
+                                    Pretty format (multi-line)
+                                </label>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="d-flex justify-content-center gap-3 mb-2">
+                        <button type="submit" class="btn btn-primary px-4">
+                            Clean Query (Form)
+                        </button>
+                        <button
+                            type="button"
+                            class="btn btn-outline-light px-4"
+                            id="cleanAjaxBtn"
+                        >
+                            Clean via API (No reload)
+                        </button>
+                    </div>
+                </form>
+
+                <!-- Result Block -->
+                <div
+                    id="result-block"
+                    class="mt-4"
+                    style="display: {{ 'block' if cleaned_query else 'none' }}"
+                >
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                        <h3 class="mb-0" style="font-size: 1.25rem;">Cleaned Query</h3>
+                        <button
+                            id="copyButton"
+                            class="btn btn-secondary btn-sm"
+                            onclick="copyToClipboard()"
+                            type="button"
+                        >
+                            Copy to Clipboard
+                        </button>
+                    </div>
+                    <div
+                        id="cleanedQueryText"
+                        class="result-area p-3"
+                    >{{ (cleaned_query or '') }}</div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    const dropZone = document.getElementById('dropZone');
+    const fileInput = document.getElementById('fileInput');
+    const sqlTextArea = document.getElementById('sql_query');
+    const cleanAjaxBtn = document.getElementById('cleanAjaxBtn');
+    const resultBlock = document.getElementById('result-block');
+    const cleanedQueryText = document.getElementById('cleanedQueryText');
+
+    function getSelectedMethod() {
+        const radios = document.querySelectorAll('input[name="cleaning_method"]');
+        let method = 'remove_newlines';
+        radios.forEach(r => {
+            if (r.checked) method = r.value;
+        });
+        return method;
+    }
+
+    async function sendToApi(query, method) {
+        if (!query.trim()) {
+            alert('Provide some SQL first.');
+            return;
+        }
+
+        try {
+            const res = await fetch('/api/clean', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({ query, method })
+            });
+
+            const data = await res.json();
+
+            cleanedQueryText.textContent = data.cleaned_query || '';
+            resultBlock.style.display = data.cleaned_query ? 'block' : 'none';
+        } catch (err) {
+            console.error(err);
+            alert('Error cleaning query via API.');
+        }
+    }
+
+    // Manual "Clean via API" button
+    cleanAjaxBtn.addEventListener('click', () => {
+        const query = sqlTextArea.value || '';
+        const method = getSelectedMethod();
+        sendToApi(query, method);
+    });
+
+    // Drag & Drop
+    dropZone.addEventListener('click', () => fileInput.click());
+
+    dropZone.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        dropZone.classList.add('dragover');
+    });
+
+    dropZone.addEventListener('dragleave', (e) => {
+        dropZone.classList.remove('dragover');
+    });
+
+    dropZone.addEventListener('drop', (e) => {
+        e.preventDefault();
+        dropZone.classList.remove('dragover');
+
+        const files = e.dataTransfer.files;
+        if (!files || !files.length) return;
+        handleFile(files[0]);
+    });
+
+    fileInput.addEventListener('change', (e) => {
+        if (!e.target.files.length) return;
+        handleFile(e.target.files[0]);
+    });
+
+    function handleFile(file) {
+        if (!file.name.match(/\.(sql|txt)$/i)) {
+            alert('Please upload a .sql or .txt file.');
+            return;
+        }
+
+        const reader = new FileReader();
+        reader.onload = (evt) => {
+            const content = evt.target.result || '';
+            sqlTextArea.value = content;
+            const method = getSelectedMethod();
+            // Auto-clean via API on drop
+            sendToApi(content, method);
+        };
+        reader.readAsText(file);
+    }
+
+    function copyToClipboard() {
+        const text = cleanedQueryText.innerText || '';
+        if (!text.trim()) return;
+        navigator.clipboard.writeText(text)
+            .then(() => alert('Query copied to clipboard!'))
+            .catch(err => console.error('Failed to copy:', err));
+    }
+</script>
+</body>
+</html>
